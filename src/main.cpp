@@ -2,9 +2,10 @@
 #include <QtNetwork>
 #include <memory>
 #include <deque>
+#include <algorithm>
 class Window : public QWidget {
     struct Job { QUrl url; QString path; int row; };
-    struct Active { Job job; QSaveFile file; QNetworkReply* reply=nullptr; bool failed=false; bool cancelled=false;
+    struct Active { Job job; QSaveFile file; QNetworkReply* reply=nullptr; bool failed=false; QCryptographicHash hash{QCryptographicHash::Sha256};
         explicit Active(Job j):job(std::move(j)),file(job.path){} };
     QNetworkAccessManager net;
     QTableWidget* table=new QTableWidget(0,4);
@@ -27,22 +28,28 @@ class Window : public QWidget {
             QNetworkRequest req(j.url);
             req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::NoLessSafeRedirectPolicy);
             req.setTransferTimeout(30000);
+            auto ssl=QSslConfiguration::defaultConfiguration();
+            ssl.setPeerVerifyMode(QSslSocket::VerifyPeer);
+            ssl.setProtocol(QSsl::TlsV1_2OrLater);
+            req.setSslConfiguration(ssl);
             a->reply=net.get(req); auto* r=a->reply; running.insert(j.row,r);
             status(j.row,QStringLiteral("下载中"));
+            connect(r,&QNetworkReply::sslErrors,this,[r](const QList<QSslError>&){r->abort();});
             connect(r,&QIODevice::readyRead,this,[a,r]{
                 auto bytes=r->readAll();
-                if(!a->failed && a->file.write(bytes)!=bytes.size()){a->failed=true;r->abort();}
+                if(!a->failed){if(a->file.write(bytes)!=bytes.size()){a->failed=true;r->abort();}else a->hash.addData(bytes);}
             });
             connect(r,&QNetworkReply::downloadProgress,this,[this,j](qint64 n,qint64 total){
                 table->item(j.row,2)->setText(total>0?QString::number(100.0*n/total,'f',1)+"%":QString::number(n)+" B");
             });
             connect(r,&QNetworkReply::finished,this,[this,a,r,j]{
                 auto rest=r->readAll();
-                if(!a->failed && !rest.isEmpty() && a->file.write(rest)!=rest.size())a->failed=true;
+                if(!a->failed && !rest.isEmpty()){if(a->file.write(rest)!=rest.size())a->failed=true;else a->hash.addData(rest);}
                 int code=r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
                 bool ok=!a->failed && r->error()==QNetworkReply::NoError && code>=200 && code<300 && code!=206 && !QFileInfo::exists(j.path);
                 if(ok)ok=a->file.commit();else a->file.cancelWriting();
                 status(j.row,ok?QStringLiteral("已完成"):QStringLiteral("失败或已取消"));
+                if(ok)table->item(j.row,3)->setToolTip(QStringLiteral("SHA-256: ")+QString::fromLatin1(a->hash.result().toHex()));
                 running.remove(j.row); r->deleteLater(); pump();
             });
         }
@@ -63,7 +70,7 @@ public:
         connect(browse,&QPushButton::clicked,this,[this]{auto p=QFileDialog::getExistingDirectory(this,QStringLiteral("保存目录"),folder->text());if(!p.isEmpty())folder->setText(p);});
         connect(limit,&QSpinBox::valueChanged,this,[this](int){pump();});
         connect(add,&QPushButton::clicked,this,[this]{
-            QDir dir(folder->text()); if(!dir.exists()||folder->text().trimmed().isEmpty()){QMessageBox::warning(this,"OpenDownload",QStringLiteral("请选择有效目录"));return;}
+            QDir dir(QFileInfo(folder->text()).canonicalFilePath()); if(!dir.exists()||folder->text().trimmed().isEmpty()){QMessageBox::warning(this,"OpenDownload",QStringLiteral("请选择有效目录"));return;}
             for(auto line:input->toPlainText().split('\n')){
                 QUrl u(line.trimmed(),QUrl::StrictMode);u.setFragment(QString());
                 if(!u.isValid()||u.host().isEmpty()||!u.userInfo().isEmpty()||(u.scheme()!="http"&&u.scheme()!="https"))continue;
@@ -79,7 +86,8 @@ public:
         });
         connect(cancel,&QPushButton::clicked,this,[this]{
             auto rows=table->selectionModel()->selectedRows();
-            for(const auto& idx:rows){int row=idx.row();std::erase_if(queue,[row](const Job& j){return j.row==row;});if(running.contains(row))running.value(row)->abort();else if(table->item(row,3)->text()==QStringLiteral("等待"))status(row,QStringLiteral("已取消"));}
+            for(const auto& idx:rows){int row=idx.row();std::erase_if(queue,[row](const Job& j){return j.row==row;});if(!running.contains(row)&&table->item(row,3)->text()==QStringLiteral("等待"))status(row,QStringLiteral("已取消"));}
+            for(const auto& idx:rows){if(running.contains(idx.row()))running.value(idx.row())->abort();}
         });
     }
     ~Window() override {for(auto* r:running){QObject::disconnect(r,nullptr,this,nullptr);r->abort();}}
