@@ -17,26 +17,26 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      VERIFIED_SHA: 769b902771cfc0619ec61cf840bb7615eda7525b
+      VERIFIED_SHA: 78371b0b3363e25ad57148d62789319ad0100509
     steps:
-      - name: Verify successful build and security runs
+      - name: Verify successful build, security and integration runs
         run: |
           set -euo pipefail
-          for run in 47644174045 47644174048; do
+          for run in 47645122608 47645122800 47645122671; do
             gh api "repos/$GH_REPO/actions/runs/$run" | jq -e --arg sha "$VERIFIED_SHA" '.head_sha == $sha and .status == "completed" and .conclusion == "success"'
           done
       - name: Download verified Windows artifact
         run: |
           set -euo pipefail
-          gh api "repos/$GH_REPO/actions/artifacts/15985004375/zip" > OpenDownload-windows-x64.zip
-          echo "ae419a71e9ff5c7f1416e8710e6090572779903b2d768aaac6f82339c189fa62  OpenDownload-windows-x64.zip" | sha256sum -c -
+          gh api "repos/$GH_REPO/actions/artifacts/15986145839/zip" > OpenDownload-windows-x64.zip
+          echo "93a482ccab043ff92da7782bf2f15e5764eed4cb2e7b711736408ef128fc8bdd  OpenDownload-windows-x64.zip" | sha256sum -c -
           unzip -t OpenDownload-windows-x64.zip
           sha256sum OpenDownload-windows-x64.zip > SHA256SUMS.txt
       - name: Publish preview
         run: |
           set -euo pipefail
-          if gh release view v0.1.0-preview >/dev/null 2>&1; then
+          if gh release view v0.2.0-preview >/dev/null 2>&1; then
             echo 'Release already exists; refusing to overwrite.'
             exit 1
           fi
-          gh release create v0.1.0-preview OpenDownload-windows-x64.zip SHA256SUMS.txt --target "$VERIFIED_SHA" --prerelease --title "OpenDownload v0.1.0 Preview" --notes "Experimental Windows x64 portable build. Build and CI security checks passed; not independently audited or runtime-validated. aria2c and ClamAV clamscan must be installed separately. BT and resume behavior not fully tested. No code signing."
+          gh release create v0.2.0-preview OpenDownload-windows-x64.zip SHA256SUMS.txt --target "$VERIFIED_SHA" --prerelease --title "OpenDownload v0.2.0 Preview" --notes "Windows x64 portable preview. Windows build, 10000-task persistence test, security CI, HTTP/FTP/HLS engine checks and libtorrent local peer tests passed. Actual aria2 BT/magnet validation pending. aria2c, FFmpeg and optional ClamAV must be installed separately. HLS segment resume, independent security audit and complete GUI runtime tests pending. Unsigned binary."
