@@ -94,4 +94,22 @@ public:
     }
     ~Window() override {for(auto* r:running){QObject::disconnect(r,nullptr,this,nullptr);r->abort();}}
 };
-int main(int argc,char** argv){QApplication app(argc,argv);Window window;window.show();return app.exec();}
+int main(int argc,char** argv){QApplication app(argc,argv);if(app.arguments().contains("--queue-self-test")){
+    QStandardPaths::setTestModeEnabled(true);
+    QCoreApplication::setApplicationName("OpenDownloadQueueTest-"+QUuid::createUuid().toString(QUuid::WithoutBraces));
+    {
+        EngineDialog d;
+        auto* input=d.findChild<QPlainTextEdit*>("queueInput");
+        auto* add=d.findChild<QPushButton*>("queueAdd");
+        auto* table=d.findChild<QTableWidget*>("queueTable");
+        if(!input||!add||!table)return 2;
+        QStringList urls;for(int i=0;i<10000;++i)urls<<"https://example.invalid/"+QString::number(i);
+        input->setPlainText(urls.join('\n'));add->click();
+        if(table->rowCount()!=10000)return 3;
+        input->setPlainText(urls.join('\n'));add->click();
+        if(table->rowCount()!=10000)return 4;
+    }
+    {EngineDialog d;auto* t=d.findChild<QTableWidget*>("queueTable");if(!t||t->rowCount()!=10000)return 5;}
+    QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).removeRecursively();
+    return 0;
+}Window window;window.show();return app.exec();}

@@ -128,7 +128,15 @@ public:
         table->setHorizontalHeaderLabels({QStringLiteral("任务ID"),QStringLiteral("来源"),QStringLiteral("状态")});
         table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);table->setEditTriggers(QAbstractItemView::NoEditTriggers);layout->addWidget(table);
         table->setSelectionBehavior(QAbstractItemView::SelectRows);
+        input->setObjectName("queueInput");table->setObjectName("queueTable");add->setObjectName("queueAdd");
         showRows();
+        const auto appDir=QCoreApplication::applicationDirPath();
+        auto bundled=[&](const QString& name){auto p=QDir(appDir).filePath(name);return QFileInfo(p).isFile()?p:QString();};
+#ifdef Q_OS_WIN
+        engine=bundled("aria2c.exe");ffmpeg=bundled("ffmpeg.exe");
+#else
+        engine=bundled("aria2c");ffmpeg=bundled("ffmpeg");
+#endif
         connect(selectFFmpeg,&QPushButton::clicked,this,[this]{auto p=QFileDialog::getOpenFileName(this,QStringLiteral("选择可信 FFmpeg"));if(!p.isEmpty())ffmpeg=p;});
         connect(torrentButton,&QPushButton::clicked,this,[this]{
             if(!storageOk)return;
@@ -163,6 +171,7 @@ public:
         connect(selectScanner,&QPushButton::clicked,this,[this]{auto p=QFileDialog::getOpenFileName(this,QStringLiteral("选择可信 ClamAV clamscan"));if(!p.isEmpty())scanner=p;});
         connect(add,&QPushButton::clicked,this,[this]{
             if(!storageOk)return;
+            QSet<QString> known;for(const auto& v:jobs)known.insert(v.toObject().value("source").toString());
             for(auto line:input->toPlainText().split('\n')){
                 auto parts=line.trimmed().split(QRegularExpression("\\s+"),Qt::SkipEmptyParts);if(parts.isEmpty()||parts.size()>2)continue;
                 QUrl u(parts[0],QUrl::StrictMode);auto scheme=u.scheme();
@@ -170,8 +179,8 @@ public:
                 if(scheme!="magnet"&&u.host().isEmpty())continue;
                 QString hash=parts.size()==2?parts[1].toLower():QString();
                 if(!hash.isEmpty()&&(scheme=="magnet"||!QRegularExpression("^[0-9a-f]{64}$").match(hash).hasMatch()))continue;
-                bool duplicate=false;for(const auto& v:jobs)if(v.toObject().value("source").toString()==parts[0]){duplicate=true;break;}
-                if(duplicate)continue;
+                if(known.contains(parts[0]))continue;
+                known.insert(parts[0]);
                 jobs.append(QJsonObject{{"id",QUuid::createUuid().toString(QUuid::WithoutBraces)},{"source",parts[0]},{"sha256",hash},{"state",QStringLiteral("等待")}});
             }
             if(save()){showRows();input->clear();}

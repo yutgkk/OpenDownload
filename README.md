@@ -1,11 +1,16 @@
 # OpenDownload 全能下载器
 
-C++20 / Qt 6 中文下载器。0.1 开发版：HTTP/HTTPS 批量队列、并发下载、进度、取消、会话去重。未完成：断点续传、持久化、BT、FTP、M3U8、安全审计。
+C++20 / Qt 6，Windows 中文下载器。v0.2.0 开发版，MIT 主程序许可证。
+
+- 基础 HTTP/HTTPS 并发下载；高级队列通过 aria2 支持匿名 FTP、本地 BT 种子、magnet、多连接与续传。
+- FFmpeg 下载有权保存的非 DRM HTTPS M3U8；中断后重新下载，不支持分片续传。
+- JSON 原子持久化、可信 SHA-256 比对、可选 ClamAV 扫描。
+- 10,000 任务写入、去重、重启读取测试已配置，结果以 CI 为准。
+
+## 使用
+高级下载窗口手动选择可信 aria2c、FFmpeg 和可选 clamscan；如果 aria2c/FFmpeg 已放在程序目录，会自动识别。第三方工具须单独安装，遵循各自许可证。仅下载有权保存的资源。
 
 ## 编译
-安装 Qt 6 Widgets、Network 和 CMake 3.21+，运行 `cmake -S . -B build` 与 `cmake --build build --config Release`。Windows Actions 生成便携包。
+Qt 6 Widgets/Network、CMake 3.21+；运行 `cmake -S . -B build`、`cmake --build build --config Release`、`ctest --test-dir build -C Release --output-on-failure`。
 
-仅下载有权保存的资源。当前版本尚未验证，不用于生产环境。
-
-## aria2 实验后端
-点击 aria2 持久化下载，手动选择官方 aria2c 和可选 ClamAV clamscan。支持 HTTP(S)、magnet、单任务多连接、队列 JSON 原子保存。每行 URL 后可附可信 SHA-256。扫描结果不保证文件安全。当前未打包第三方工具，未验证大规模队列、断点恢复或磁力下载。
+预览版尚未独立安全审计，BT、磁力及 Windows 全流程测试以实际 CI 结果为准。
