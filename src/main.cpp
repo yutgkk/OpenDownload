@@ -3,6 +3,7 @@
 #include <memory>
 #include <deque>
 #include <algorithm>
+#include "engine_dialog.h"
 class Window : public QWidget {
     struct Job { QUrl url; QString path; int row; };
     struct Active { Job job; QSaveFile file; QNetworkReply* reply=nullptr; bool failed=false; QCryptographicHash hash{QCryptographicHash::Sha256};
@@ -67,6 +68,7 @@ public:
         table->setHorizontalHeaderLabels({QStringLiteral("文件"),QStringLiteral("来源"),QStringLiteral("进度"),QStringLiteral("状态")});
         table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
         table->setEditTriggers(QAbstractItemView::NoEditTriggers);table->setSelectionBehavior(QAbstractItemView::SelectRows);layout->addWidget(table);
+        auto* advanced=new QPushButton(QStringLiteral("aria2 持久化下载"));layout->addWidget(advanced);connect(advanced,&QPushButton::clicked,this,[this]{EngineDialog dialog(this);dialog.exec();});
         connect(browse,&QPushButton::clicked,this,[this]{auto p=QFileDialog::getExistingDirectory(this,QStringLiteral("保存目录"),folder->text());if(!p.isEmpty())folder->setText(p);});
         connect(limit,&QSpinBox::valueChanged,this,[this](int){pump();});
         connect(add,&QPushButton::clicked,this,[this]{
