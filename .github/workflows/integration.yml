@@ -1,0 +1,36 @@
+name: Download integration
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  engines:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y aria2 ffmpeg python3-pyftpdlib
+      - name: Local engine checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p fixtures results
+          dd if=/dev/urandom of=fixtures/sample.bin bs=1M count=4 status=none
+          hash=$(sha256sum fixtures/sample.bin | cut -d' ' -f1)
+          python3 -m http.server 18765 --bind 127.0.0.1 --directory fixtures > /tmp/http.log 2>&1 &
+          /usr/bin/python3 -m pyftpdlib -i 127.0.0.1 -p 18766 -d fixtures > /tmp/ftp.log 2>&1 &
+          trap 'jobs -pr | xargs -r kill' EXIT
+          sleep 2
+          aria2c --no-conf --check-certificate=true --check-integrity=true --allow-overwrite=false --auto-file-renaming=false --checksum=sha-256=$hash --dir=results --out=http.bin http://127.0.0.1:18765/sample.bin
+          cmp fixtures/sample.bin results/http.bin
+          aria2c --no-conf --check-integrity=true --dir=results --out=ftp.bin ftp://127.0.0.1:18766/sample.bin
+          cmp fixtures/sample.bin results/ftp.bin
+          head -c 1048576 fixtures/sample.bin > results/resume.bin
+          aria2c --no-conf --continue=true --allow-overwrite=false --auto-file-renaming=false --dir=results --out=resume.bin ftp://127.0.0.1:18766/sample.bin
+          cmp fixtures/sample.bin results/resume.bin
+          ffmpeg -nostdin -v error -f lavfi -i testsrc2=size=128x96:rate=10 -t 2 -c:v libx264 -f hls fixtures/test.m3u8
+          ffmpeg -nostdin -v error -n -protocol_whitelist http,https,tcp,tls,crypto -i http://127.0.0.1:18765/test.m3u8 -c copy results/video.mp4
+          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name results/video.mp4
+          test -s results/video.mp4
