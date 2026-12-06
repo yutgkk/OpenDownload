@@ -27,6 +27,45 @@ with tempfile.TemporaryDirectory() as tmp:
         time.sleep(0.1)
     assert handle.status().is_seeding, "local seed not ready"
     peer = f"127.0.0.1:{session.listen_port()}"
+    # Supply the seed through a local HTTP tracker, including magnet metadata lookup.
+    import http.server
+    import threading
+    import socket
+    class Tracker(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            peers = socket.inet_aton("127.0.0.1") + session.listen_port().to_bytes(2, "big")
+            body = lt.bencode({"interval": 2, "complete": 1, "incomplete": 0, "peers": peers})
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        def log_message(self, *args):
+            pass
+    tracker = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Tracker)
+    threading.Thread(target=tracker.serve_forever, daemon=True).start()
+    tracker_url = f"http://127.0.0.1:{tracker.server_port}/announce"
+    import urllib.parse
+    for mode in ("torrent", "magnet"):
+        dest = root / ("aria2-" + mode)
+        dest.mkdir()
+        if mode == "torrent":
+            meta = lt.bdecode(torrent.read_bytes())
+            meta[b"announce"] = tracker_url.encode()
+            tracked = root / "tracked.torrent"
+            tracked.write_bytes(lt.bencode(meta))
+            source = str(tracked)
+        else:
+            source = lt.make_magnet_uri(info) + "&tr=" + urllib.parse.quote(tracker_url, safe="")
+        subprocess.run(["aria2c", "--no-conf", "--enable-dht=false",
+                        "--enable-dht6=false", "--bt-enable-lpd=false",
+                        "--enable-peer-exchange=false", "--seed-time=0",
+                        "--check-integrity=true", "--bt-tracker-interval=2",
+                        "--bt-stop-timeout=45", "--dir=" + str(dest), source],
+                       check=True, timeout=100)
+        assert (dest / "sample.bin").read_bytes() == payload
+        print(f"aria2 {mode}: transfer and checksum verified", flush=True)
+    tracker.shutdown()
+    tracker.server_close()
     # libtorrent directly connects a second local peer for deterministic magnet exchange.
     for mode in ("torrent", "magnet"):
         dest = root / mode
